@@ -85,14 +85,14 @@ class DatabaseService {
     const estrategia = EstrategiasPago[metodoPago];
     if (!estrategia) throw new Error("Método de pago no válido.");
 
-    // 1. Verificar disponibilidad de repartidor antes de procesar la compra
-    const repartidorLibre = await this.buscarRepartidorLibre();
+    // 1. El cliente no puede consultar datos privados de otros usuarios.
+    // El despacho se realiza desde el panel autorizado de administración.
 
     // 2. Validar pago (Strategy) y cupón
     const infoPago = await estrategia({}, archivoComprobante);
     const porcentajeDesc = this.validarCupon(codigoCupon);
 
-    // 3. Ejecutar transacción atómica descontando stock y asignando repartidor directo
+    // 3. Registrar el pedido y descontar stock de forma atómica.
     return db.runTransaction(async (transaction) => {
       const lecturasProductos = [];
       for (const item of itemsCarrito) {
@@ -124,7 +124,7 @@ class DatabaseService {
       const descuento = Number((subtotal * porcentajeDesc).toFixed(2));
       const pedidoRef = db.collection("pedidos").doc();
       const nuevoPedido = {
-        clienteId: usuario.uid,
+        clienteId: auth.currentUser.uid,
         clienteNombre: usuario.nombre,
         clienteCorreo: usuario.correo,
         clienteTelefono: usuario.telefono || "",
@@ -137,10 +137,10 @@ class DatabaseService {
         descuento: descuento,
         cuponAplicado: descuento > 0 ? codigoCupon.trim().toUpperCase() : null,
         total: Number((subtotal - descuento + Number(zona.costo)).toFixed(2)),
-        estado: "en_camino",
+        estado: "pendiente",
         pago: infoPago,
-        repartidorId: repartidorLibre.id,
-        repartidorNombre: repartidorLibre.nombre,
+        repartidorId: null,
+        repartidorNombre: null,
         calificacion: null,
         fechaCreacion: firebase.firestore.FieldValue.serverTimestamp()
       };
@@ -150,6 +150,26 @@ class DatabaseService {
     });
   }
 
+  async asignarPedidoPendiente(pedidoId) {
+    const repartidor = await this.buscarRepartidorLibre();
+    const pedidoRef = db.collection("pedidos").doc(pedidoId);
+    const repartidorRef = db.collection("usuarios").doc(repartidor.id);
+    return db.runTransaction(async transaction => {
+      const pedidoSnap = await transaction.get(pedidoRef);
+      const repSnap = await transaction.get(repartidorRef);
+      if (!pedidoSnap.exists || pedidoSnap.data().estado !== "pendiente") throw new Error("El pedido ya no está pendiente.");
+      if (!repSnap.exists || repSnap.data().rol !== "repartidor" || !repSnap.data().activo) {
+        throw new Error("El repartidor ya no está disponible.");
+      }
+      transaction.update(pedidoRef, {
+        estado: "en_camino",
+        repartidorId: repartidor.id,
+        repartidorNombre: repartidor.nombre,
+        fechaActualizacion: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      return true;
+    });
+  }
   async cambiarEstadoPedido(pedidoId, nuevoEstado) {
     const ref = db.collection("pedidos").doc(pedidoId);
     const snap = await ref.get();

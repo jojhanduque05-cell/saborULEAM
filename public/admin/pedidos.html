@@ -21,7 +21,7 @@
 
   <div class="container">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:1rem;">
-      <h2>Despacho Automático en Tiempo Real</h2>
+      <h2>Despacho de pedidos</h2>
       <span id="estadoFlota" style="font-weight:bold; font-size:0.95rem;"></span>
     </div>
 
@@ -34,7 +34,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script src="/js/firebase-config.js?v=70"></script>
   <script src="/js/auth.js?v=999"></script>
-  <script src="/js/db.js?v=999"></script>
+  <script src="/js/db.js?v=1000"></script>
 
   <script>
     function mostrarMensaje(texto, esError = false) {
@@ -86,14 +86,25 @@
 
           <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid #e5e7eb; display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:0.8rem;">
             <div>
-              ${p.repartidorNombre ? `<span style="font-size:0.95rem;">Repartidor asignado automáticamente: <strong>${p.repartidorNombre}</strong></span>` : '<span style="color:var(--gris);">Sin repartidor</span>'}
+              ${p.repartidorNombre ? `<span style="font-size:0.95rem;">Repartidor asignado: <strong>${p.repartidorNombre}</strong></span>` : '<span style="color:var(--gris);">Sin repartidor</span>'}
             </div>
+            ${p.estado === 'pendiente' ? `<button class="btn btn-primary" onclick="asignarAdmin('${p.id}')">Asignar repartidor</button>` : ''}
             ${p.estado === 'en_camino' ? `
               <button class="btn btn-danger" onclick="cancelarAdmin('${p.id}')">Cancelar y Devolver Stock</button>
             ` : ''}
           </div>
         </div>
       `).join("");
+    }
+
+    async function asignarAdmin(id) {
+      try {
+        await dbService.asignarPedidoPendiente(id);
+        mostrarMensaje("Pedido asignado correctamente.");
+        await cargarTodo();
+      } catch (err) {
+        mostrarMensaje(err.message, true);
+      }
     }
 
     async function cancelarAdmin(id) {
